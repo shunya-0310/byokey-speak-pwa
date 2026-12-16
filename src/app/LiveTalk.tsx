@@ -39,6 +39,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
   const session = useRef<ReturnType<typeof startLive> | null>(null);
   const [mode, setMode] = useState<LiveMode>("talk");
   const [ready, setReady] = useState(false);
+  const [canSubmit, setCanSubmit] = useState(false);
   const meter = useRef<HTMLMeterElement>(null);
   const [phase, setPhase] = useState<"intro" | "live" | "saving" | "done">("intro");
   const [status, setStatus] = useState("");
@@ -67,6 +68,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
     let writes = Promise.resolve();
     let failed = false, learnerSpoke = false;
     session.current = startLive(settings, {
+      canSubmit: setCanSubmit,
       mode(next, connected) {
         setMode(next);
         setReady(connected);
@@ -118,7 +120,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
         {phase === "intro" ? <>
           <p>英語と日本語を混ぜて話せます。{settings.englishLevel}・Coach Skills を適用し、新しい会話を始めます。</p>
           <p className="small">コーチの音声 {settings.liveCoachVoice} ／ 発音のベース {LIVE_ACCENTS[settings.liveAccent]}</p>
-          <p className="small">マイク音声とコーチ設定をGoogleに直接送信します。録音は保存せず、文字起こしはこのチャットに残ります。終了時に今回の文字起こしをGoogleに送り、単語帳を自動更新します。</p>
+          <p className="small">マイク音声とコーチ設定をGoogleに直接送信します。シャドーイングでは音声を端末のメモリに一時保持し、お手本の後にまとめて送信します。録音は保存せず、文字起こしはこのチャットに残ります。終了時に今回の文字起こしをGoogleに送り、単語帳を自動更新します。</p>
           <p className="small">APIキーはブラウザの接続情報から確認できる場合があります。音声と語彙抽出に利用料が発生する場合があります。画面を離れると終了します。</p>
           {!settings.hasApiKey && <p>Settings でGemini APIキーを設定してください。</p>}
           {settings.consentVersion < 1 && <p>Settings の「初回案内を再表示」から利用同意を完了してください。</p>}
@@ -133,11 +135,13 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
               </button>)}
             </div>
             <p className="small">{mode === "shadow"
-              ? "日本語で解説します。「もう一度」「次へ」「普通の会話に戻って」と話せます。"
+              ? "お手本と重ねた声は、話し終えると自動送信します。イヤホン推奨。「次へ」「普通の会話に戻って」も使えます。"
               : "「シャドーイングがしたい」と伝えるか、上のボタンで切り替えられます。"}</p>
           </>}
           <p role="status">{status}</p>
           {phase === "live" && <label>マイク入力 <meter ref={meter} min="0" max="1" /></label>}
+          {phase === "live" && mode === "shadow" && canSubmit &&
+            <button className="ghost" onClick={() => session.current?.submitShadow()}>ここまでの音声を送信</button>}
           {line.user && <p className="message user">{line.user}</p>}
           {line.coach && <p className="message coach">{line.coach}</p>}
           {summary && <p>{summary}</p>}
