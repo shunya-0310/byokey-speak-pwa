@@ -1,6 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../domain/models";
-import { liveSetup, spokenModeRequest } from "./live";
+import { liveSetup, missingShadowExample, spokenModeRequest } from "./live";
+
+describe("missing shadowing passages", () => {
+  it.each([
+    ["バッチリ。リズムに乗れてるよ。もう一つ練習しよう。", "next"],
+    ["素晴らしい調子だよ。続けて次のフレーズにいこう。", "next"],
+    ["じゃあ、もう一度やろう。", "repeat"],
+    ["同じフレーズをもう1回。", "repeat"],
+    ["オッケー、ついてきてね。", "continue"]
+  ])("continues after %s", (cue, action) => {
+    expect(missingShadowExample(cue, "I love coffee.")).toBe(action);
+  });
+  it.each([
+    "じゃあ次いくよ。 The coffee shop was really crowded.",
+    "もう一度。 I'm fine.",
+    "もう一度やってみますか？",
+    "次は休憩しましょう。",
+    "この表現は過去形です。"
+  ])("leaves complete passages or questions alone: %s", text => {
+    expect(missingShadowExample(text, "I love coffee.")).toBeUndefined();
+  });
+  it("uses the learner's request when the reply is just an acknowledgement", () => {
+    expect(missingShadowExample("はい。", "もう一度やろう")).toBe("repeat");
+    expect(missingShadowExample("はい。", "次のフレーズにいこう")).toBe("next");
+    expect(missingShadowExample("次に進みましょう", "ちょっと待って")).toBeUndefined();
+  });
+});
 
 describe("Live mode changes", () => {
   it.each(["シャドーイングがしたい。", "簡単なシャドーイングから始めたい", "シャドーイングの練習をしたいんだけど。"])("starts on %s", text => {

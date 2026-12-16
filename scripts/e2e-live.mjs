@@ -18,6 +18,7 @@ try {
     let active, connections = 0, collections = 0, opener;
     const shadowFrames = [];
     let recording = false, submissions = 0;
+    let followUps = 0;
     const send = frame => active.send(JSON.stringify(frame));
     await page.routeWebSocket("wss://generativelanguage.googleapis.com/**", socket => {
       active = socket;
@@ -30,6 +31,14 @@ try {
         }
         if (data.realtimeInput?.text || data.clientContent) {
           opener = data.realtimeInput?.text ?? data.clientContent.turns[0].parts[0].text;
+          if (opener.includes("Speak ONLY the English example")) {
+            followUps++;
+            assert.ok(followUps <= 2);
+            assert.ok(opener.includes(width === 375 ? "NEW passage" : "verbatim"));
+            const text = width === 375 ? "It was raining all morning." : followUps === 1 ? "もう一度やろう。" : "I love coffee.";
+            send({serverContent:{outputTranscription:{text},turnComplete:true}});
+            return;
+          }
           const shadow = setup.realtimeInputConfig.activityHandling === "NO_INTERRUPTION";
           socket.send(JSON.stringify({serverContent:{outputTranscription:{text:shadow ? "お手本です" : "Hello!"},turnComplete:!shadow}}));
         }
@@ -41,7 +50,8 @@ try {
           assert.equal(recording,true);
           recording = false;
           submissions++;
-          socket.send(JSON.stringify({serverContent:{inputTranscription:{text:"I love coffee."},turnComplete:true}}));
+          const cue = width === 375 ? "続けて次のフレーズにいこう。" : "もう一度やろう。";
+          socket.send(JSON.stringify({serverContent:{inputTranscription:{text:"I love coffee."},outputTranscription:{text:cue},turnComplete:true}}));
         }
         if (data.realtimeInput?.audio) {
           assert.equal(Buffer.from(data.realtimeInput.audio.data,"base64").length,1280);
@@ -156,6 +166,17 @@ try {
     send({serverContent:{turnComplete:true}});
     if (width === 1280) await page.getByText("ここまでの音声を送信",{exact:true}).click();
     await page.locator("dialog .user").getByText("I love coffee.",{exact:true}).waitFor();
+    if (width === 375) {
+      await page.locator("dialog .coach").filter({hasText:"It was raining all morning."}).waitFor();
+      assert.equal(followUps,1);
+    } else {
+      const retry = page.getByRole("button",{name:"お手本をもう一度リクエスト"});
+      await retry.waitFor();
+      assert.equal(followUps,1);
+      await retry.click();
+      await page.locator("dialog .coach").filter({hasText:"I love coffee."}).waitFor();
+      assert.equal(followUps,2);
+    }
     assert.equal(submissions,1);
     assert.ok(shadowFrames.length >= 22);
     assert.ok(shadowFrames.slice(0,22).some(frame => frame.some(byte => byte !== 0)));
@@ -177,6 +198,7 @@ try {
     assert.ok(request.includes("今日は busy"));
     assert.equal(collections,1);
     assert.ok(request.includes("I love coffee."));
+    assert.ok(!request.includes("Speak ONLY the English example"));
     assert.equal(await page.evaluate(() => globalThis.micTrack.readyState),"ended");
     await page.locator("dialog button").click();
     await page.locator(".messages").getByText("今日は busy").waitFor();

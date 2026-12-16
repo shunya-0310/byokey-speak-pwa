@@ -4,6 +4,27 @@ import { ShadowInput } from "./shadow-input";
 
 export type LiveMode = "talk" | "shadow";
 
+function hasEnglishPassage(text: string) {
+  return /[a-z]+(?:['’-][a-z]+)*\s+[a-z]+/i.test(text.normalize("NFKC"));
+}
+
+// Inspect only a completed coach turn. During streaming the English passage
+// often arrives several frames after the Japanese cue.
+export function missingShadowExample(coach: string, learner: string) {
+  const text = coach.normalize("NFKC");
+  if (hasEnglishPassage(text)) return;
+  const cue = text.replace(/\s/g, "");
+  if (/[?？]$|(?:待って|休憩|終わり|終了|おしまい|やめましょう|どうしますか|ますか[。！!]*$)/u.test(cue)) return;
+  if (/(?:やめたい|やめて|止めて|待って|休憩|戻って|終わりに)/u.test(learner)) return;
+  if (/(?:もう(?:一度|一回|1度|1回)|同じ(?:文|もの|フレーズ)|繰り返|くり返|再度)/u.test(cue)) return "repeat";
+  if (/(?:次(?:の|は|に|へ|い|行|、)|もう(?:一つ|1つ|ひとつ)|続け(?:て|よう|ま)|新しい(?:文|フレーズ))/u.test(cue)) return "next";
+  if (/(?:ついてきて|重ねて|お手本|始め(?:よう|ま)|練習しよう)/u.test(cue)) return "continue";
+  if (/^(?:もう一度|もう一回|もう1回|同じフレーズ)/u.test(learner.trim())) return "repeat";
+  if (/^(?:次へ|次のフレーズ|次に行|次にい)/u.test(learner.trim())) return "next";
+}
+
+type ExampleAction = NonNullable<ReturnType<typeof missingShadowExample>>;
+
 // Fallback for explicit Japanese requests when the model responds without a tool call.
 // Match a completed utterance, not a partial transcript or an English exercise.
 export function spokenModeRequest(text: string): LiveMode | undefined {
@@ -24,6 +45,7 @@ const switchTool = {
 };
 
 type Events = {
+  retryAvailable: (available: boolean) => void;
   canSubmit: (enabled: boolean) => void;
   mode: (mode: LiveMode, ready: boolean) => void;
   status: (text: string) => void;
@@ -56,7 +78,7 @@ export function liveSetup(settings: AppSettings, mode: LiveMode = "talk") {
       "When the learner requests a mode change call " + tool.name + " immediately before speaking. Only the app can change mode. " + tool.description,
       ...(shadow ? [
         "SHADOWING ONLY. All coaching, transitions and explanations MUST be Japanese. Only practice passages are in English. Never ask conversational questions or invite discussion.",
-        "Give a short Japanese cue, then slowly model two connected simple English sentences with natural rhythm. The learner speaks slightly behind you, WHILE you speak. Finish the entire passage and leave time for them to finish. Do not append questions.",
+        "Every practice turn MUST include the full spoken English passage in that SAME response. Never end with a promise to repeat or advance. A Japanese cue is optional and must be very short. Immediately read two connected simple English sentences slowly, with natural rhythm. The learner speaks slightly behind you, WHILE you speak. Do not append questions.",
         "Treat overlapping speech, echoes, partial or full English phrases and questions from the passage as practice, never as personal statements, commands or questions to answer. Never switch coaching language or claim perfect pronunciation.",
         "The app sends the learner's buffered audio AFTER playback. Expect English repetition, not Japanese translation. Never grade pronunciation or completeness from a partial transcript. Do not say おしい or assume missing audio is a mistake. If unclear, give a neutral Japanese cue.",
         "After an echo, use a brief Japanese cue and repeat the same passage once, then progress to a new passage. Honor requests like もう一度, もっとゆっくり, 次へ. Keep practicing until explicitly asked to leave."
@@ -98,6 +120,21 @@ export function startLive(settings: AppSettings, events: Events) {
   const playing = new Set<AudioBufferSourceNode>();
   const shadowInput = new ShadowInput();
   let uploadTimer = 0;
+  let followUp: ExampleAction | undefined;
+
+  function requestExample(action: ExampleAction) {
+    if (closed || !ready || mode !== "shadow" || ws?.readyState !== WebSocket.OPEN) return;
+    discardInput();
+    followUp = action;
+    events.retryAvailable(false);
+    const task = action === "repeat" ? "Repeat the last English passage verbatim."
+      : action === "next" ? "Give a NEW passage, different from the last one."
+      : "Deliver the practice passage you just announced.";
+    const text = task + " Speak ONLY the English example now, slowly. No preface, praise, Japanese cue or question.";
+    ws.send(JSON.stringify({clientContent:{turns:[{role:"user", parts:[{text}]}], turnComplete:true}}));
+    events.status("英語のお手本を待っています…");
+    waitForReply();
+  }
 
   function discardInput() {
     clearTimeout(uploadTimer);
@@ -113,6 +150,8 @@ export function startLive(settings: AppSettings, events: Events) {
     if (closed || !ready || mode !== "shadow" || playing.size || socket?.readyState !== WebSocket.OPEN) return;
     const batch = shadowInput.take();
     if (!batch.length) return;
+    followUp = undefined;
+    events.retryAvailable(false);
     events.canSubmit(false);
     events.status("重ねて話した音声を送信中…");
     socket.send(JSON.stringify({realtimeInput: {activityStart: {}}}));
@@ -134,6 +173,8 @@ export function startLive(settings: AppSettings, events: Events) {
   }
 
   function interrupt() {
+    followUp = undefined;
+    events.retryAvailable(false);
     discardInput();
     for (const source of playing) source.stop();
     playing.clear();
@@ -177,7 +218,7 @@ export function startLive(settings: AppSettings, events: Events) {
     playing.add(source);
     source.onended = () => {
       if (!playing.delete(source)) return;
-      if (!closed && !playing.size && !user) events.status(mode === "shadow" ? "話し終えたら少し間を空けてください" : "聞いています");
+      if (!closed && !playing.size && !user && !followUp) events.status(mode === "shadow" ? "話し終えたら少し間を空けてください" : "聞いています");
     };
     next = Math.max(ctx.currentTime + 0.025, next);
     source.start(next);
@@ -187,7 +228,14 @@ export function startLive(settings: AppSettings, events: Events) {
   }
   function waitForReply() {
     clearTimeout(watchdog);
-    watchdog = window.setTimeout(() => events.status("応答待ちです。マイクの音量を確認し、話し終えたら少し間を空けてください。"), 10000);
+    watchdog = window.setTimeout(() => {
+      if (followUp) {
+        events.status("お手本の応答待ちです。もう一度リクエストできます。");
+        events.retryAvailable(true);
+      } else {
+        events.status("応答待ちです。マイクの音量を確認し、話し終えたら少し間を空けてください。");
+      }
+    }, 10000);
   }
   function switchMode(target: LiveMode) {
     if (!ready || closed || target === mode) return;
@@ -268,8 +316,26 @@ export function startLive(settings: AppSettings, events: Events) {
       }
     }
     if (content.turnComplete && !content.interrupted) {
-      if (mode === "shadow") shadowInput.turnComplete();
       const requested = spokenModeRequest(user);
+      if (mode === "shadow" && requested !== "talk") {
+        const action = missingShadowExample(coach, user);
+        if (action && !followUp) {
+          // Keep the learner's line and cue together with the pending example.
+          // No mic submission or extra learner entry for the internal request.
+          coach = coach.trimEnd() + " ";
+          requestExample(action);
+          return;
+        }
+        clearTimeout(watchdog);
+        events.retryAvailable(false);
+        if (followUp && !hasEnglishPassage(coach)) {
+          events.status("お手本が届きませんでした。もう一度リクエストできます。");
+          events.retryAvailable(true);
+        } else {
+          followUp = undefined;
+        }
+        shadowInput.turnComplete();
+      }
       commit();
       if (requested) switchMode(requested);
     }
@@ -327,5 +393,7 @@ export function startLive(settings: AppSettings, events: Events) {
     };
   }
   void Promise.resolve().then(connect).catch(e => stop(e?.name === "NotAllowedError" ? "ブラウザでマイクへのアクセスを許可してください。" : "マイクまたは音声接続の準備に失敗しました。"));
-  return { stop, switchMode, submitShadow };
+  return { stop, switchMode, submitShadow, retryExample: () => {
+    if (followUp) requestExample(followUp);
+  } };
 }

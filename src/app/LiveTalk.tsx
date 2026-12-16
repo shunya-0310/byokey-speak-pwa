@@ -40,6 +40,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
   const [mode, setMode] = useState<LiveMode>("talk");
   const [ready, setReady] = useState(false);
   const [canSubmit, setCanSubmit] = useState(false);
+  const [retryAvailable, setRetryAvailable] = useState(false);
   const meter = useRef<HTMLMeterElement>(null);
   const [phase, setPhase] = useState<"intro" | "live" | "saving" | "done">("intro");
   const [status, setStatus] = useState("");
@@ -69,6 +70,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
     let failed = false, learnerSpoke = false;
     session.current = startLive(settings, {
       canSubmit: setCanSubmit,
+      retryAvailable: setRetryAvailable,
       mode(next, connected) {
         setMode(next);
         setReady(connected);
@@ -139,6 +141,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
               : "「シャドーイングがしたい」と伝えるか、上のボタンで切り替えられます。"}</p>
           </>}
           <p role="status">{status}</p>
+          {phase === "live" && retryAvailable && <button className="ghost" onClick={() => session.current?.retryExample()}>お手本をもう一度リクエスト</button>}
           {phase === "live" && <label>マイク入力 <meter ref={meter} min="0" max="1" /></label>}
           {phase === "live" && mode === "shadow" && canSubmit &&
             <button className="ghost" onClick={() => session.current?.submitShadow()}>ここまでの音声を送信</button>}
