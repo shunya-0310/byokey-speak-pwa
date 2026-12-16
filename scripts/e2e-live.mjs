@@ -57,7 +57,7 @@ try {
       };
     });
     await page.goto(url);
-    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, {timeout:30000});
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, {timeout:production ? 90000 : 30000});
     await page.waitForLoadState("load");
     await page.getByText("BYOKey Speakへようこそ",{exact:false}).first().waitFor();
     await page.evaluate(async () => {

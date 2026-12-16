@@ -110,7 +110,8 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
           <p>英語と日本語を混ぜて話せます。{settings.englishLevel}・Coach Skills を適用し、新しい会話を始めます。</p>
           <p className="small">マイク音声とコーチ設定をGoogleに直接送信します。録音は保存せず、文字起こしはこのチャットに残ります。終了時に今回の文字起こしをGoogleに送り、単語帳を自動更新します。</p>
           <p className="small">APIキーはブラウザの接続情報から確認できる場合があります。音声と語彙抽出に利用料が発生する場合があります。画面を離れると終了します。</p>
-          {!allowed && <p>設定でAPIキーと利用同意を確認してください。</p>}
+          {!settings.hasApiKey && <p>Settings でGemini APIキーを設定してください。</p>}
+          {settings.consentVersion < 1 && <p>Settings の「初回案内を再表示」から利用同意を完了してください。</p>}
           <button className="primary" disabled={!allowed} onClick={begin}>同意してLiveを開始</button>
         </> : <>
           <p role="status">{status}</p>
