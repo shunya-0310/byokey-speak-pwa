@@ -15,14 +15,21 @@ try {
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     let frames = 0, setup, request, replied = false;
+    let active, connections = 0, collections = 0, opener;
+    const send = frame => active.send(JSON.stringify(frame));
     await page.routeWebSocket("wss://generativelanguage.googleapis.com/**", socket => {
+      active = socket;
+      connections++;
       socket.onMessage(raw => {
         const data = JSON.parse(raw);
         if (data.setup) {
           setup = data.setup;
           socket.send(Buffer.from(JSON.stringify({setupComplete:{}})));
         }
-        if (data.realtimeInput?.text) socket.send(JSON.stringify({serverContent:{outputTranscription:{text:"Hello!"},turnComplete:true}}));
+        if (data.realtimeInput?.text) {
+          opener = data.realtimeInput.text;
+          socket.send(JSON.stringify({serverContent:{outputTranscription:{text:setup.realtimeInputConfig.activityHandling === "NO_INTERRUPTION" ? "お手本です" : "Hello!"},turnComplete:true}}));
+        }
         if (data.realtimeInput?.audio) {
           assert.equal(Buffer.from(data.realtimeInput.audio.data,"base64").length,1280);
           if (++frames === 4) {
@@ -38,6 +45,7 @@ try {
       });
     });
     await page.route("https://generativelanguage.googleapis.com/**", route => {
+      collections++;
       request = route.request().postData();
       return route.fulfill({json:{candidates:[{content:{parts:[{text:"Vocab: busy | 忙しい"}]}}]}});
     });
@@ -45,12 +53,18 @@ try {
       localStorage.setItem("byokey-speak-tutorials-seen", JSON.stringify({chats:true,chatControls:true,vocabulary:true,progress:true,settings:true}));
       const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async options => {
+        globalThis.micOpens = (globalThis.micOpens ?? 0) + 1;
         await new Promise(resolve => setTimeout(resolve,350));
         const stream = await get(options);
         globalThis.micTrack = stream.getAudioTracks()[0];
         return stream;
       };
       const start = AudioBufferSourceNode.prototype.start;
+      const stop = AudioBufferSourceNode.prototype.stop;
+      AudioBufferSourceNode.prototype.stop = function(...args) {
+        if (this.buffer?.length === 24000) globalThis.cutOff = true;
+        return stop.apply(this,args);
+      };
       AudioBufferSourceNode.prototype.start = function(...args) {
         if (this.buffer?.sampleRate === 24000) globalThis.played = true;
         return start.apply(this,args);
@@ -93,9 +107,39 @@ try {
     assert.equal(speech.voiceConfig.prebuiltVoiceConfig.voiceName, width === 375 ? "Kore" : "Zephyr");
     assert.equal(speech.languageCode, width === 375 ? "ja" : "en-US");
     assert.equal(await page.evaluate(() => globalThis.played),true);
+    const shadow = page.getByRole("button", { name:"シャドーイング", exact:true });
+    const talk = page.getByRole("button", { name:"フリートーク", exact:true });
+    send({serverContent:{inputTranscription:{text:"シャドーイングがしたい"}}});
+    if (width === 375) send({toolCall:{functionCalls:[{id:"s",name:"start_shadowing",args:{}}]}});
+    else send({serverContent:{turnComplete:true}});
+    await page.getByText("お手本です",{exact:true}).waitFor();
+    assert.equal(await shadow.getAttribute("aria-pressed"),"true");
+    assert.equal(setup.realtimeInputConfig.activityHandling,"NO_INTERRUPTION");
+    assert.ok(opener.includes("今日は busy"));
+    assert.deepEqual(setup.generationConfig.speechConfig,speech);
+    send({serverContent:{outputTranscription:{text:"I love coffee."},modelTurn:{parts:[{inlineData:{
+      data:Buffer.alloc(48000).toString("base64"),mimeType:"audio/pcm;rate=24000"
+    }}]}}});
+    send({serverContent:{inputTranscription:{text:"I love coffee."},interrupted:true}});
+    await page.locator("dialog .user").getByText("I love coffee.",{exact:true}).waitFor();
+    assert.ok(!await page.evaluate(() => globalThis.cutOff));
+    assert.equal(connections,2);
+    send({serverContent:{turnComplete:true}});
+    send({toolCall:{functionCalls:[{id:"t",name:"resume_conversation",args:{}}]}});
+    await page.getByText("Hello!",{exact:true}).waitFor();
+    assert.equal(setup.realtimeInputConfig.activityHandling,"START_OF_ACTIVITY_INTERRUPTS");
+    await shadow.click();
+    await page.getByText("お手本です",{exact:true}).waitFor();
+    await talk.click();
+    await page.getByText("Hello!",{exact:true}).waitFor();
+    assert.equal(connections,5);
+    assert.equal(collections,0);
+    assert.equal(await page.evaluate(() => globalThis.micOpens),1);
     await page.getByText("Liveを終了",{exact:true}).click();
     await page.getByText(/単語帳に 1 件反映/).waitFor();
     assert.ok(request.includes("今日は busy"));
+    assert.equal(collections,1);
+    assert.ok(request.includes("I love coffee."));
     assert.equal(await page.evaluate(() => globalThis.micTrack.readyState),"ended");
     await page.locator("dialog button").click();
     await page.locator(".messages").getByText("今日は busy").waitFor();

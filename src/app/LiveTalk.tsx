@@ -4,7 +4,7 @@ import { LIVE_ACCENTS, type AppSettings, type Chat, type ChatMessage } from "../
 import { deriveChatTitle } from "../domain/stats";
 import { db, id, recordDailyStat, saveVocabCard } from "../infrastructure/db";
 import { generateWithGemini, parseCoachReply } from "../infrastructure/gemini";
-import { startLive } from "../infrastructure/live";
+import { startLive, type LiveMode } from "../infrastructure/live";
 
 async function saveTurn(chat: Chat, user: string, coach: string) {
   await db.transaction("rw", db.messages, db.chats, db.dailyStats, async () => {
@@ -36,14 +36,16 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
   chat: Chat; settings: AppSettings; disabled: boolean; prepare: () => void; reload: () => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const stop = useRef<ReturnType<typeof startLive> | null>(null);
+  const session = useRef<ReturnType<typeof startLive> | null>(null);
+  const [mode, setMode] = useState<LiveMode>("talk");
+  const [ready, setReady] = useState(false);
   const meter = useRef<HTMLMeterElement>(null);
   const [phase, setPhase] = useState<"intro" | "live" | "saving" | "done">("intro");
   const [status, setStatus] = useState("");
   const [summary, setSummary] = useState("");
   const [line, setLine] = useState({user: "", coach: ""});
   useEffect(() => {
-    const leave = () => stop.current?.("画面を離れたため終了しました。");
+    const leave = () => session.current?.stop("画面を離れたため終了しました。");
     const visibility = () => { if (document.hidden) leave(); };
     window.addEventListener("pagehide", leave);
     document.addEventListener("visibilitychange", visibility);
@@ -55,14 +57,21 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
   }, []);
 
   function begin() {
-    if (stop.current) return;
+    if (session.current) return;
+    setMode("talk");
+    setReady(false);
     setPhase("live");
     setSummary("");
     setLine({user:"", coach:""});
     const turns: string[] = [];
     let writes = Promise.resolve();
     let failed = false, learnerSpoke = false;
-    stop.current = startLive(settings, {
+    session.current = startLive(settings, {
+      mode(next, connected) {
+        setMode(next);
+        setReady(connected);
+        if (!connected) setLine({user:"", coach:""});
+      },
       status: setStatus,
       meter: peak => { if (meter.current) meter.current.value = Math.sqrt(peak); },
       transcript(user, coach, complete) {
@@ -73,7 +82,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
         writes = writes.then(() => saveTurn(chat, user, coach)).catch(() => { failed = true; });
       },
       async end(error, key) {
-        stop.current = null;
+        session.current = null;
         setPhase("saving");
         setStatus(error || "Liveを終了しました");
         await writes;
@@ -102,7 +111,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
       dialog.current?.showModal();
     }}><AudioLines size={18}/> Live</button>
     <dialog ref={dialog} className="modal live-dialog" aria-label="Gemini Live" onCancel={e => {
-      if (phase === "live") { e.preventDefault(); stop.current?.(); }
+      if (phase === "live") { e.preventDefault(); session.current?.stop(); }
     }}>
       <div className="stack">
         <h2>Gemini Live</h2>
@@ -115,13 +124,25 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
           {settings.consentVersion < 1 && <p>Settings の「初回案内を再表示」から利用同意を完了してください。</p>}
           <button className="primary" disabled={!allowed} onClick={begin}>同意してLiveを開始</button>
         </> : <>
+          {phase === "live" && <>
+            <div className="live-modes" role="group" aria-label="練習モード">
+              {(["talk", "shadow"] as const).map(value => <button key={value}
+                className={mode === value ? "primary" : "ghost"} aria-pressed={mode === value}
+                disabled={!ready} onClick={() => session.current?.switchMode(value)}>
+                {value === "talk" ? "フリートーク" : "シャドーイング"}
+              </button>)}
+            </div>
+            <p className="small">{mode === "shadow"
+              ? "日本語で解説します。「もう一度」「次へ」「普通の会話に戻って」と話せます。"
+              : "「シャドーイングがしたい」と伝えるか、上のボタンで切り替えられます。"}</p>
+          </>}
           <p role="status">{status}</p>
           {phase === "live" && <label>マイク入力 <meter ref={meter} min="0" max="1" /></label>}
           {line.user && <p className="message user">{line.user}</p>}
           {line.coach && <p className="message coach">{line.coach}</p>}
           {summary && <p>{summary}</p>}
         </>}
-        {phase === "live" ? <button className="primary" onClick={() => stop.current?.()}>Liveを終了</button>
+        {phase === "live" ? <button className="primary" onClick={() => session.current?.stop()}>Liveを終了</button>
           : <button className="ghost" disabled={phase === "saving"} onClick={() => dialog.current?.close()}>閉じる</button>}
       </div>
     </dialog>

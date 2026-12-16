@@ -975,6 +975,8 @@ dialog.live-dialog {
 
 .live-dialog::backdrop { background: rgb(12 22 37 / 65%); }
 .live-dialog meter { width: 65%; }
+.live-modes { display: grid; grid-template-columns: 1fr 1.1fr; gap: .4rem; }
+.live-modes button { min-width: 0; padding: .55rem .2rem; font-size: .87rem; }
 .live-dialog .message { max-height: 20dvh; overflow: auto; }
 
 .conversation-title h2 {
