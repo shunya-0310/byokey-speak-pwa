@@ -1853,7 +1853,7 @@ function SettingsTab(props: {
           <label>発音のベース<select value={props.settings.liveAccent} onChange={event => props.onSettings({liveAccent: event.target.value as AppSettings["liveAccent"]})}>
             {Object.entries(LIVE_ACCENTS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select></label>
-          <p className="small muted">次のLiveから声と発音が変わります。説明に使う言語や教え方は、下のCoach Skillsで指定できます。</p>
+          <p className="small muted">次のLiveから反映します。発音のベースが日本語の場合、最初の挨拶も日本語です。説明に使う言語や教え方は、下のCoach Skillsで指定できます。</p>
           <p className="small">例「日本語で説明してから、短い英語の例文を一つ出してください。私が言い終わるまで待ってください。」</p>
         </article>
         <article data-tutorial-id={TUTORIAL_TARGETS.settingsCefr} className="card stack cefr-guide">

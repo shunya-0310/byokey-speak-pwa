@@ -16,8 +16,8 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     let frames = 0, setup, request, replied = false;
     let active, connections = 0, collections = 0, opener;
-    const shadowFrames = [];
-    let recording = false, submissions = 0;
+    let submissions = 0;
+    const mistake = width === 375 ? "I coffee." : "Blue car.";
     let followUps = 0;
     const send = frame => active.send(JSON.stringify(frame));
     await page.routeWebSocket("wss://generativelanguage.googleapis.com/**", socket => {
@@ -31,6 +31,13 @@ try {
         }
         if (data.realtimeInput?.text || data.clientContent) {
           opener = data.realtimeInput?.text ?? data.clientContent.turns[0].parts[0].text;
+          if (connections === 1) assert.equal(opener.includes("日本語だけで"),width === 375);
+          if (opener.includes("Words match in the transcript")) {
+            assert.equal(submissions,2);
+            const cue = width === 375 ? "続けて次のフレーズにいこう。" : "もう一度やろう。";
+            send({serverContent:{outputTranscription:{text:cue},turnComplete:true}});
+            return;
+          }
           if (opener.includes("Speak ONLY the English example")) {
             followUps++;
             assert.ok(followUps <= 2);
@@ -42,24 +49,9 @@ try {
           const shadow = setup.realtimeInputConfig.activityHandling === "NO_INTERRUPTION";
           socket.send(JSON.stringify({serverContent:{outputTranscription:{text:shadow ? "お手本です" : "Hello!"},turnComplete:!shadow}}));
         }
-        if (data.realtimeInput?.activityStart) {
-          assert.equal(recording,false);
-          recording = true;
-        }
-        if (data.realtimeInput?.activityEnd) {
-          assert.equal(recording,true);
-          recording = false;
-          submissions++;
-          const cue = width === 375 ? "続けて次のフレーズにいこう。" : "もう一度やろう。";
-          socket.send(JSON.stringify({serverContent:{inputTranscription:{text:"I love coffee."},outputTranscription:{text:cue},turnComplete:true}}));
-        }
         if (data.realtimeInput?.audio) {
           assert.equal(Buffer.from(data.realtimeInput.audio.data,"base64").length,1280);
-          if (setup.realtimeInputConfig.activityHandling === "NO_INTERRUPTION") {
-            assert.ok(recording);
-            shadowFrames.push(Buffer.from(data.realtimeInput.audio.data,"base64"));
-            return;
-          }
+          assert.notEqual(setup.realtimeInputConfig.activityHandling,"NO_INTERRUPTION");
           if (++frames === 4) {
             socket.send(JSON.stringify({serverContent:{inputTranscription:{text:"今日は"}}}));
             socket.send(Buffer.from(JSON.stringify({serverContent:{
@@ -73,6 +65,20 @@ try {
       });
     });
     await page.route("https://generativelanguage.googleapis.com/**", route => {
+      const parts = route.request().postDataJSON().contents[0].parts;
+      if (parts[1]?.inlineData) {
+        submissions++;
+        assert.equal(parts[1].inlineData.mimeType,"audio/wav");
+        assert.ok(!parts[0].text.includes("coffee"));
+        assert.ok(!parts[0].text.includes("Test skill"));
+        const wav = Buffer.from(parts[1].inlineData.data,"base64");
+        assert.equal(wav.toString("ascii",0,4),"RIFF");
+        assert.equal(wav.readUInt32LE(24),16000);
+        assert.ok(wav.length >= 44+22*1280);
+        assert.ok(wav.subarray(44,44+22*1280).some(byte => byte !== 0));
+        assert.ok(wav.subarray(-1280).every(byte => byte === 0));
+        return route.fulfill({json:{candidates:[{content:{parts:[{text:submissions === 1 ? mistake : "I love coffee."}]}}]}});
+      }
       collections++;
       request = route.request().postData();
       return route.fulfill({json:{candidates:[{content:{parts:[{text:"Vocab: busy | 忙しい"}]}}]}});
@@ -158,12 +164,19 @@ try {
     assert.equal(await shadow.getAttribute("aria-pressed"),"true");
     assert.equal(setup.realtimeInputConfig.activityHandling,"NO_INTERRUPTION");
     assert.equal(setup.realtimeInputConfig.automaticActivityDetection.disabled,true);
+    assert.equal(setup.inputAudioTranscription,undefined);
     assert.ok(opener.includes("今日は busy"));
     assert.deepEqual(setup.generationConfig.speechConfig,speech);
     send({serverContent:{outputTranscription:{text:"I love coffee."},modelTurn:{parts:[{inlineData:{
       data:Buffer.alloc(48000).toString("base64"),mimeType:"audio/pcm;rate=24000"
     }}]}}});
     send({serverContent:{turnComplete:true}});
+    if (width === 1280) await page.getByText("ここまでの音声を送信",{exact:true}).click();
+    await page.locator("dialog .user").getByText(mistake,{exact:true}).waitFor();
+    await page.getByText(/聞き取れなかった語.*love/).waitFor();
+    if (width === 1280) await page.getByText(/お手本と異なる語.*blue/).waitFor();
+    assert.equal(submissions,1);
+    assert.equal(followUps,0);
     if (width === 1280) await page.getByText("ここまでの音声を送信",{exact:true}).click();
     await page.locator("dialog .user").getByText("I love coffee.",{exact:true}).waitFor();
     if (width === 375) {
@@ -177,10 +190,7 @@ try {
       await page.locator("dialog .coach").filter({hasText:"I love coffee."}).waitFor();
       assert.equal(followUps,2);
     }
-    assert.equal(submissions,1);
-    assert.ok(shadowFrames.length >= 22);
-    assert.ok(shadowFrames.slice(0,22).some(frame => frame.some(byte => byte !== 0)));
-    assert.ok(shadowFrames.at(-1).every(byte => byte === 0));
+    assert.equal(submissions,2);
     assert.ok(!await page.evaluate(() => globalThis.cutOff));
     assert.equal(connections,2);
     send({toolCall:{functionCalls:[{id:"t",name:"resume_conversation",args:{}}]}});
@@ -202,6 +212,7 @@ try {
     assert.equal(await page.evaluate(() => globalThis.micTrack.readyState),"ended");
     await page.locator("dialog button").click();
     await page.locator(".messages").getByText("今日は busy").waitFor();
+    await page.locator(".messages .user").getByText(mistake,{exact:true}).waitFor();
     assert.deepEqual(errors,[]);
     console.log(width,"OK",frames,"frames");
     await page.close();

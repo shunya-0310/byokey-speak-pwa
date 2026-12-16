@@ -40,6 +40,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
   const [mode, setMode] = useState<LiveMode>("talk");
   const [ready, setReady] = useState(false);
   const [canSubmit, setCanSubmit] = useState(false);
+  const [feedback, setFeedback] = useState("");
   const [retryAvailable, setRetryAvailable] = useState(false);
   const meter = useRef<HTMLMeterElement>(null);
   const [phase, setPhase] = useState<"intro" | "live" | "saving" | "done">("intro");
@@ -69,6 +70,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
     let writes = Promise.resolve();
     let failed = false, learnerSpoke = false;
     session.current = startLive(settings, {
+      feedback: setFeedback,
       canSubmit: setCanSubmit,
       retryAvailable: setRetryAvailable,
       mode(next, connected) {
@@ -122,7 +124,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
         {phase === "intro" ? <>
           <p>英語と日本語を混ぜて話せます。{settings.englishLevel}・Coach Skills を適用し、新しい会話を始めます。</p>
           <p className="small">コーチの音声 {settings.liveCoachVoice} ／ 発音のベース {LIVE_ACCENTS[settings.liveAccent]}</p>
-          <p className="small">マイク音声とコーチ設定をGoogleに直接送信します。シャドーイングでは音声を端末のメモリに一時保持し、お手本の後にまとめて送信します。録音は保存せず、文字起こしはこのチャットに残ります。終了時に今回の文字起こしをGoogleに送り、単語帳を自動更新します。</p>
+          <p className="small">マイク音声とコーチ設定をGoogleに直接送信します。シャドーイングでは一時保持した音声を毎回、設定中のGeminiモデルに別途送信して文字起こしします。追加料金が発生する場合があります。録音は保存せず、文字起こしをチャットに残し、終了時にGoogleへ送って単語帳を更新します。</p>
           <p className="small">APIキーはブラウザの接続情報から確認できる場合があります。音声と語彙抽出に利用料が発生する場合があります。画面を離れると終了します。</p>
           {!settings.hasApiKey && <p>Settings でGemini APIキーを設定してください。</p>}
           {settings.consentVersion < 1 && <p>Settings の「初回案内を再表示」から利用同意を完了してください。</p>}
@@ -141,6 +143,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
               : "「シャドーイングがしたい」と伝えるか、上のボタンで切り替えられます。"}</p>
           </>}
           <p role="status">{status}</p>
+          {feedback && <p className="small" role="status">{feedback}</p>}
           {phase === "live" && retryAvailable && <button className="ghost" onClick={() => session.current?.retryExample()}>お手本をもう一度リクエスト</button>}
           {phase === "live" && <label>マイク入力 <meter ref={meter} min="0" max="1" /></label>}
           {phase === "live" && mode === "shadow" && canSubmit &&

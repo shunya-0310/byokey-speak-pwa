@@ -412,7 +412,7 @@ function isRawPcmMimeType(mimeType: string) {
   return /^audio\/(pcm|l16)(?:;|$)/i.test(mimeType);
 }
 
-function wrapPcmAsWav(pcmBytes: Uint8Array, sampleRate: number, channels: number) {
+export function wrapPcmAsWav(pcmBytes: Uint8Array, sampleRate: number, channels: number) {
   const safeChannels = Math.max(1, Math.floor(channels));
   const buffer = new ArrayBuffer(44 + pcmBytes.byteLength);
   const view = new DataView(buffer);
