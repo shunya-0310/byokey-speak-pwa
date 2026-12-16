@@ -62,6 +62,7 @@ import {
   saveVocabCard,
   setEquivalentVocabFavorite
 } from "../infrastructure/db";
+import { LiveTalk } from "./LiveTalk";
 import { clearPersistentApiKey, clearSessionApiKey, decryptBackupJson, encryptBackupJson, getActiveApiKey, hasActiveApiKey, savePersistentApiKey, saveSessionApiKey } from "../infrastructure/crypto";
 import { generateWithGemini, parseAnalysis, parseCoachReply, streamSpeechWithGemini, transcribeAudioWithGemini, userMessageForError, validatePcmSpeech, type LlmError } from "../infrastructure/gemini";
 import { isPreviewOrigin, isTrustedPersistentOrigin } from "../infrastructure/pwa";
@@ -1076,6 +1077,8 @@ export default function App() {
         {activeTab === "chats" && <ChatsTab
           chats={data.chats}
           activeChat={activeChat}
+          live={activeChat && <LiveTalk key={activeChat.id} chat={activeChat} settings={data.settings} disabled={!!busy || !!recordingMic}
+            prepare={() => { clearAutoSubmitTimer(); stopCurrentSpeech(); }} reload={reload} />}
           messages={chatMessages}
           allMessages={data.messages}
           draft={draft}
@@ -1369,6 +1372,7 @@ function Onboarding(props: { onDone: (consented: boolean) => void }) {
 function ChatsTab(props: {
   chats: Chat[];
   activeChat?: Chat;
+  live: React.ReactNode;
   messages: ChatMessage[];
   allMessages: ChatMessage[];
   draft: string;
@@ -1401,6 +1405,7 @@ function ChatsTab(props: {
       <div className="conversation-title">
         <button className="back-button ghost" onClick={props.onBackToChats}>←</button>
         <h2>{props.activeChat?.title ?? "New chat"}</h2>
+        {props.live}
       </div>
       <div className="messages focused" aria-live="polite">
         {props.messages.length === 0 && <p className="message system">New Chatです。英語、日本語、混在文で話しかけられます。</p>}

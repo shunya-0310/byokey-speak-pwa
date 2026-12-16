@@ -41,6 +41,7 @@ export async function generateWithGemini(input: {
   apiKey: string;
   model: string;
   prompt: string;
+  signal?: AbortSignal;
   webSearchEnabled?: boolean;
 }) {
   if (!input.apiKey.trim()) throw new LlmError("missing_api_key", userMessageForError("missing_api_key"));
@@ -59,6 +60,7 @@ export async function generateWithGemini(input: {
         "x-goog-api-key": input.apiKey
       },
       body: JSON.stringify(body),
+      signal: input.signal,
       cache: "no-store"
     });
   } catch {
