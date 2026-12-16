@@ -22,6 +22,13 @@ export const GEMINI_TTS_MODELS = [
   { id: DEFAULT_GEMINI_TTS_MODEL, label: "Gemini 3.8 Flash-Lite TTS（ストリーミング）", recommended: true }
 ] as const;
 
+export const LIVE_ACCENTS = {
+  "ja": "日本語",
+  "en-US": "英語（アメリカ）",
+  "en-GB": "英語（イギリス）",
+  "en-AU": "英語（オーストラリア）"
+} as const;
+
 export const GEMINI_TTS_VOICES = [
   "Kore",
   "Puck",
@@ -121,6 +128,8 @@ export interface AppSettings {
   speechOutputProvider: SpeechOutputProvider;
   geminiTtsModel: string;
   geminiTtsVoice: string;
+  liveCoachVoice: (typeof GEMINI_TTS_VOICES)[number];
+  liveAccent: keyof typeof LIVE_ACCENTS;
   soundEffectsEnabled: boolean;
   dailyNewsNotificationsEnabled: boolean;
   onboardingDone: boolean;
@@ -247,6 +256,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   speechOutputProvider: "device",
   geminiTtsModel: GEMINI_TTS_MODELS[0].id,
   geminiTtsVoice: "Kore",
+  liveCoachVoice: "Zephyr",
+  liveAccent: "en-US",
   soundEffectsEnabled: true,
   dailyNewsNotificationsEnabled: false,
   onboardingDone: false,

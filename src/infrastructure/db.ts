@@ -1,6 +1,8 @@
 import Dexie, { type Table } from "dexie";
 import {
   DEFAULT_SETTINGS,
+  GEMINI_TTS_VOICES,
+  LIVE_ACCENTS,
   DEFAULT_GEMINI_TTS_MODEL,
   type AppSettings,
   type Chat,
@@ -82,7 +84,12 @@ export function normalizeTtsModel(model: unknown): string {
 
 export function normalizeSettings(settings: Partial<AppSettings>): AppSettings {
   const merged = { ...DEFAULT_SETTINGS, ...settings };
-  return { ...merged, geminiTtsModel: normalizeTtsModel(merged.geminiTtsModel) };
+  return {
+    ...merged,
+    geminiTtsModel: normalizeTtsModel(merged.geminiTtsModel),
+    liveCoachVoice: GEMINI_TTS_VOICES.includes(merged.liveCoachVoice) ? merged.liveCoachVoice : DEFAULT_SETTINGS.liveCoachVoice,
+    liveAccent: typeof merged.liveAccent === "string" && Object.hasOwn(LIVE_ACCENTS, merged.liveAccent) ? merged.liveAccent : DEFAULT_SETTINGS.liveAccent
+  };
 }
 
 export async function getCachedGeneratedSpeech(id: string) {
@@ -296,6 +303,8 @@ export async function exportSnapshot() {
       speechOutputProvider: settings.speechOutputProvider,
       geminiTtsModel: settings.geminiTtsModel,
       geminiTtsVoice: settings.geminiTtsVoice,
+      liveCoachVoice: settings.liveCoachVoice,
+      liveAccent: settings.liveAccent,
       soundEffectsEnabled: settings.soundEffectsEnabled,
       dailyNewsNotificationsEnabled: settings.dailyNewsNotificationsEnabled
     },

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AudioLines } from "lucide-react";
-import type { AppSettings, Chat, ChatMessage } from "../domain/models";
+import { LIVE_ACCENTS, type AppSettings, type Chat, type ChatMessage } from "../domain/models";
 import { deriveChatTitle } from "../domain/stats";
 import { db, id, recordDailyStat, saveVocabCard } from "../infrastructure/db";
 import { generateWithGemini, parseCoachReply } from "../infrastructure/gemini";
@@ -108,6 +108,7 @@ export function LiveTalk({ chat, settings, disabled, prepare, reload }: {
         <h2>Gemini Live</h2>
         {phase === "intro" ? <>
           <p>英語と日本語を混ぜて話せます。{settings.englishLevel}・Coach Skills を適用し、新しい会話を始めます。</p>
+          <p className="small">コーチの音声 {settings.liveCoachVoice} ／ 発音のベース {LIVE_ACCENTS[settings.liveAccent]}</p>
           <p className="small">マイク音声とコーチ設定をGoogleに直接送信します。録音は保存せず、文字起こしはこのチャットに残ります。終了時に今回の文字起こしをGoogleに送り、単語帳を自動更新します。</p>
           <p className="small">APIキーはブラウザの接続情報から確認できる場合があります。音声と語彙抽出に利用料が発生する場合があります。画面を離れると終了します。</p>
           {!settings.hasApiKey && <p>Settings でGemini APIキーを設定してください。</p>}

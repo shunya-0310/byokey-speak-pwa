@@ -31,6 +31,7 @@ import { StudyCalendarBottomSheet, VocabularyHistoryBottomSheet } from "./Progre
 import { SplashOverlay } from "./SplashOverlay";
 import {
   GEMINI_MODELS,
+  LIVE_ACCENTS,
   GEMINI_TTS_VOICES,
   GEMINI_TTS_VOICE_STYLES,
   geminiTtsVoicePreviewPath,
@@ -1843,6 +1844,17 @@ function SettingsTab(props: {
             props.onSettings({ geminiTtsVoice: event.target.value });
             props.onGeminiVoicePreview(event.target.value);
           }}>{GEMINI_TTS_VOICES.map((voice) => <option key={voice} value={voice}>{voice} — {GEMINI_TTS_VOICE_STYLES[voice]}</option>)}</select></label>}
+        </article>
+        <article className="card stack">
+          <h3>Gemini Live</h3>
+          <label>コーチの音声<select value={props.settings.liveCoachVoice} onChange={event => props.onSettings({liveCoachVoice: event.target.value as AppSettings["liveCoachVoice"]})}>
+            {GEMINI_TTS_VOICES.map(voice => <option key={voice} value={voice}>{voice} — {GEMINI_TTS_VOICE_STYLES[voice]}</option>)}
+          </select></label>
+          <label>発音のベース<select value={props.settings.liveAccent} onChange={event => props.onSettings({liveAccent: event.target.value as AppSettings["liveAccent"]})}>
+            {Object.entries(LIVE_ACCENTS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+          </select></label>
+          <p className="small muted">次のLiveから声と発音が変わります。説明に使う言語や教え方は、下のCoach Skillsで指定できます。</p>
+          <p className="small">例「日本語で説明してから、短い英語の例文を一つ出してください。私が言い終わるまで待ってください。」</p>
         </article>
         <article data-tutorial-id={TUTORIAL_TARGETS.settingsCefr} className="card stack cefr-guide">
           <h3>CEFRレベルの目安</h3>

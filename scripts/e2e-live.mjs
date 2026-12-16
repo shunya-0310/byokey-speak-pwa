@@ -72,6 +72,16 @@ try {
       });
     });
     await page.reload();
+    if (width === 375) {
+      const nav = page.getByRole("navigation", {name:"Main"});
+      await nav.getByRole("button", {name:"Settings"}).click();
+      await page.getByRole("button", {name:"レベル、コーチ設定"}).click();
+      await page.getByLabel("コーチの音声").selectOption("Kore");
+      await page.waitForFunction(() => document.querySelector('option[value="Kore"]:checked'));
+      await page.getByLabel("発音のベース").selectOption("ja");
+      await page.waitForFunction(() => document.querySelector('option[value="ja"]:checked'));
+      await page.reload();
+    }
     await page.locator(".new-chat-pill").click();
     await page.locator(".live-button").click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),true);
@@ -79,6 +89,9 @@ try {
     try { await page.getByText("今日は busy").waitFor(); }
     catch (e) { console.log(await page.locator("dialog").innerText(),errors,frames); throw e; }
     assert.ok(replied && setup.systemInstruction.parts[0].text.includes("Test skill"));
+    const speech = setup.generationConfig.speechConfig;
+    assert.equal(speech.voiceConfig.prebuiltVoiceConfig.voiceName, width === 375 ? "Kore" : "Zephyr");
+    assert.equal(speech.languageCode, width === 375 ? "ja" : "en-US");
     assert.equal(await page.evaluate(() => globalThis.played),true);
     await page.getByText("Liveを終了",{exact:true}).click();
     await page.getByText(/単語帳に 1 件反映/).waitFor();
